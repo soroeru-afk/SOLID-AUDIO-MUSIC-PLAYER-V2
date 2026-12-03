@@ -36,6 +36,7 @@ interface AlbumCardViewProps {
   onMoveAlbum?: (albumId: string, direction: 'top' | 'up' | 'down' | 'bottom') => void;
   onReorderAlbums?: (draggedAlbumId: string, targetAlbumId: string) => void;
   onReorderAlbum?: (draggedAlbumId: string, targetAlbumId: string) => void;
+  onReorderTrackInAlbum?: (album: AlbumGroup, draggedTrackId: string, targetTrackId: string, position: 'above' | 'below') => void;
   onMoveTracksToAlbum?: (trackIds: string[], targetAlbum: AlbumGroup) => void;
   onDeleteAlbum?: (album: AlbumGroup) => void;
   onDeleteAlbums?: (albums: AlbumGroup[]) => void;
@@ -93,6 +94,7 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
   onMoveAlbum,
   onReorderAlbums,
   onReorderAlbum,
+  onReorderTrackInAlbum,
   onMoveTracksToAlbum,
   onDeleteAlbum,
   onDeleteAlbums,
@@ -129,6 +131,8 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
   const [zoomedAlbumId, setZoomedAlbumId] = useState<string | null>(null);
   const [draggedAlbumId, setDraggedAlbumId] = useState<string | null>(null);
   const [dragOverAlbumId, setDragOverAlbumId] = useState<string | null>(null);
+  const [draggedTrack, setDraggedTrack] = useState<{ albumId: string; trackId: string } | null>(null);
+  const [dragOverTrack, setDragOverTrack] = useState<{ albumId: string; trackId: string; position: 'above' | 'below' } | null>(null);
   const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
   const [renamingAlbumId, setRenamingAlbumId] = useState<string | null>(null);
   const [renamingAlbumValue, setRenamingAlbumValue] = useState<string>('');
@@ -507,6 +511,9 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
       e.preventDefault();
       return;
     }
+    if ((e.target as HTMLElement)?.closest?.('[data-track-drag-handle="true"]')) {
+      return;
+    }
     setDraggedAlbumId(albumId);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', albumId);
@@ -526,6 +533,9 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
   };
 
   const handleAlbumDragOver = (e: React.DragEvent, albumId: string) => {
+    if (draggedTrack || e.dataTransfer.types.includes('application/x-solid-album-track')) {
+      return;
+    }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (draggedAlbumId && draggedAlbumId !== albumId) {
@@ -534,6 +544,11 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
   };
 
   const handleAlbumDrop = (e: React.DragEvent, targetAlbumId: string) => {
+    if (draggedTrack || e.dataTransfer.types.includes('application/x-solid-album-track')) {
+      setDraggedTrack(null);
+      setDragOverTrack(null);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     setDragOverAlbumId(null);
@@ -546,6 +561,61 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
   const handleAlbumDragEnd = () => {
     setDraggedAlbumId(null);
     setDragOverAlbumId(null);
+  };
+
+  const handleAlbumTrackDragStart = (e: React.DragEvent, albumId: string, trackId: string) => {
+    e.stopPropagation();
+    setDraggedTrack({ albumId, trackId });
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-solid-album-track', JSON.stringify({ albumId, trackId }));
+    const rowEl = (e.currentTarget as HTMLElement).closest('[data-track-row="true"]') as HTMLElement | null;
+    if (rowEl && e.dataTransfer.setDragImage) {
+      const rect = rowEl.getBoundingClientRect();
+      e.dataTransfer.setDragImage(rowEl, 14, Math.round(rect.height / 2));
+    }
+  };
+
+  const handleAlbumTrackDragOver = (e: React.DragEvent, albumId: string, trackId: string) => {
+    if (!draggedTrack || draggedTrack.albumId !== albumId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (draggedTrack.trackId === trackId) {
+      if (dragOverTrack) setDragOverTrack(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pos: 'above' | 'below' = e.clientY - rect.top < rect.height / 2 ? 'above' : 'below';
+    if (
+      !dragOverTrack ||
+      dragOverTrack.albumId !== albumId ||
+      dragOverTrack.trackId !== trackId ||
+      dragOverTrack.position !== pos
+    ) {
+      setDragOverTrack({ albumId, trackId, position: pos });
+    }
+  };
+
+  const handleAlbumTrackDrop = (e: React.DragEvent, album: AlbumGroup, targetTrackId: string) => {
+    if (!draggedTrack || draggedTrack.albumId !== album.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const fallbackPos: 'above' | 'below' = e.clientY - rect.top < rect.height / 2 ? 'above' : 'below';
+    const pos = dragOverTrack?.albumId === album.id && dragOverTrack.trackId === targetTrackId
+      ? dragOverTrack.position
+      : fallbackPos;
+    if (draggedTrack.trackId !== targetTrackId && onReorderTrackInAlbum) {
+      onReorderTrackInAlbum(album, draggedTrack.trackId, targetTrackId, pos);
+    }
+    setDraggedTrack(null);
+    setDragOverTrack(null);
+  };
+
+  const handleAlbumTrackDragEnd = (e: React.DragEvent) => {
+    e.stopPropagation();
+    setDraggedTrack(null);
+    setDragOverTrack(null);
   };
 
   const effectiveCardScale = cardScale;
@@ -1238,11 +1308,21 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
             {album.tracks.map((track: any, tIdx: number) => {
               const isTrackPlaying = isPlaying && currentTrackId === track.id;
               const isTrackActive = currentTrackId === track.id;
+              const isDraggingThisTrack = draggedTrack?.albumId === album.id && draggedTrack.trackId === track.id;
+              const isTrackDropTarget = dragOverTrack?.albumId === album.id && dragOverTrack.trackId === track.id;
+              const trackDropShadow = isTrackDropTarget
+                ? dragOverTrack.position === 'above'
+                  ? 'inset 0 2px 0 0 var(--theme-accent)'
+                  : 'inset 0 -2px 0 0 var(--theme-accent)'
+                : undefined;
 
               return (
                 <div
                   key={track.id}
+                  data-track-row="true"
                   onClick={(e) => handleTrackClick(e, track, album)}
+                  onDragOver={(e) => handleAlbumTrackDragOver(e, album.id, track.id)}
+                  onDrop={(e) => handleAlbumTrackDrop(e, album, track.id)}
                   className="px-2 py-1.5 text-[9.5px] gap-1.5 flex items-center font-mono transition-colors cursor-pointer group/tr hover:opacity-80"
                   style={{
                     backgroundColor: isTrackActive
@@ -1251,9 +1331,26 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
                     color: isTrackActive
                       ? 'var(--theme-list-accent)'
                       : 'var(--theme-list-textMain)',
+                    opacity: isDraggingThisTrack ? 0.45 : undefined,
+                    boxShadow: trackDropShadow,
                   }}
                   title="クリックしてこの曲を直接再生"
                 >
+                  {onReorderTrackInAlbum && album.tracks.length > 1 && (
+                    <div
+                      data-track-drag-handle="true"
+                      draggable={true}
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onDragStart={(e) => handleAlbumTrackDragStart(e, album.id, track.id)}
+                      onDragEnd={handleAlbumTrackDragEnd}
+                      className="w-3.5 shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing opacity-35 group-hover/tr:opacity-90 hover:!opacity-100 transition-opacity"
+                      style={{ color: 'var(--theme-list-textDim)' }}
+                      title="ドラッグして曲順を入れ替え"
+                    >
+                      <GripVertical size={9} />
+                    </div>
+                  )}
                   <div className="w-4 shrink-0 flex items-center justify-center">
                     {isTrackPlaying ? (
                       <div className="flex items-end gap-0.5 h-3">
@@ -1530,21 +1627,48 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
             {album.tracks.map((track: any, tIdx: number) => {
               const isTrackPlaying = isPlaying && currentTrackId === track.id;
               const isTrackActive = currentTrackId === track.id;
+              const isDraggingThisTrack = draggedTrack?.albumId === album.id && draggedTrack.trackId === track.id;
+              const isTrackDropTarget = dragOverTrack?.albumId === album.id && dragOverTrack.trackId === track.id;
+              const trackDropShadow = isTrackDropTarget
+                ? dragOverTrack.position === 'above'
+                  ? 'inset 0 2px 0 0 var(--theme-accent)'
+                  : 'inset 0 -2px 0 0 var(--theme-accent)'
+                : undefined;
 
               return (
                 <div
                   key={track.id}
+                  data-track-row="true"
                   onClick={(e) => handleTrackClick(e, track, album)}
-                  className="px-2 gap-3 flex items-center font-mono cursor-pointer transition-colors hover:opacity-80 rounded-[1px]"
+                  onDragOver={(e) => handleAlbumTrackDragOver(e, album.id, track.id)}
+                  onDrop={(e) => handleAlbumTrackDrop(e, album, track.id)}
+                  className="px-2 gap-3 flex items-center font-mono cursor-pointer group/tr transition-colors hover:opacity-80 rounded-[1px]"
                   style={{
                     paddingTop: `${trackPadYPx}px`,
                     paddingBottom: `${trackPadYPx}px`,
                     fontSize: `${trackTextSizePx}px`,
                     backgroundColor: isTrackActive ? 'var(--theme-list-accentMuted)' : 'transparent',
                     color: isTrackActive ? 'var(--theme-accent)' : 'var(--theme-list-textMain)',
+                    opacity: isDraggingThisTrack ? 0.45 : undefined,
+                    boxShadow: trackDropShadow,
                   }}
                   title="クリックしてこの曲を直接再生"
                 >
+                  {onReorderTrackInAlbum && album.tracks.length > 1 && (
+                    <div
+                      data-track-drag-handle="true"
+                      draggable={true}
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onDragStart={(e) => handleAlbumTrackDragStart(e, album.id, track.id)}
+                      onDragEnd={handleAlbumTrackDragEnd}
+                      className="w-4 shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing opacity-35 group-hover/tr:opacity-90 hover:!opacity-100 transition-opacity"
+                      style={{ color: 'var(--theme-list-textDim)' }}
+                      title="ドラッグして曲順を入れ替え"
+                    >
+                      <GripVertical size={10} />
+                    </div>
+                  )}
                   <div className="w-5 shrink-0 flex items-center justify-center">
                     {isTrackPlaying ? (
                       <div className="flex items-end gap-0.5 h-3">
@@ -1977,12 +2101,22 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
             {album.tracks.map((track: any, tIdx: number) => {
               const isTrackPlaying = isPlaying && currentTrackId === track.id;
               const isTrackActive = currentTrackId === track.id;
+              const isDraggingThisTrack = draggedTrack?.albumId === album.id && draggedTrack.trackId === track.id;
+              const isTrackDropTarget = dragOverTrack?.albumId === album.id && dragOverTrack.trackId === track.id;
+              const trackDropShadow = isTrackDropTarget
+                ? dragOverTrack.position === 'above'
+                  ? 'inset 0 2px 0 0 var(--theme-accent)'
+                  : 'inset 0 -2px 0 0 var(--theme-accent)'
+                : undefined;
 
               return (
                 <div
                   key={track.id}
+                  data-track-row="true"
                   onClick={(e) => handleTrackClick(e, track, album)}
-                  className={`${isZoomed ? 'px-4 py-2.5 text-[13.5px] gap-3.5' : 'px-2 py-1 text-[9px] gap-2'} flex items-center font-mono transition-colors cursor-pointer group/row hover:opacity-80`}
+                  onDragOver={(e) => handleAlbumTrackDragOver(e, album.id, track.id)}
+                  onDrop={(e) => handleAlbumTrackDrop(e, album, track.id)}
+                  className={`${isZoomed ? 'px-4 py-2.5 text-[13.5px] gap-3' : 'px-2 py-1 text-[9px] gap-1.5'} flex items-center font-mono transition-colors cursor-pointer group/row hover:opacity-80`}
                   style={{
                     backgroundColor: isTrackActive
                       ? 'var(--theme-list-accentMuted)'
@@ -1990,9 +2124,26 @@ export const AlbumCardView: React.FC<AlbumCardViewProps> = ({
                     color: isTrackActive
                       ? 'var(--theme-list-accent)'
                       : 'var(--theme-list-textMain)',
+                    opacity: isDraggingThisTrack ? 0.45 : undefined,
+                    boxShadow: trackDropShadow,
                   }}
                   title="クリックしてこの曲を直接再生"
                 >
+                  {onReorderTrackInAlbum && album.tracks.length > 1 && (
+                    <div
+                      data-track-drag-handle="true"
+                      draggable={true}
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onDragStart={(e) => handleAlbumTrackDragStart(e, album.id, track.id)}
+                      onDragEnd={handleAlbumTrackDragEnd}
+                      className={`${isZoomed ? 'w-5' : 'w-3.5'} shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing opacity-35 group-hover/row:opacity-90 hover:!opacity-100 transition-opacity`}
+                      style={{ color: 'var(--theme-list-textDim)' }}
+                      title="ドラッグして曲順を入れ替え"
+                    >
+                      <GripVertical size={isZoomed ? 13 : 9} />
+                    </div>
+                  )}
                   <div className={`${isZoomed ? 'w-7' : 'w-4'} shrink-0 flex items-center justify-center`}>
                     {isTrackPlaying ? (
                       <div className="flex items-end gap-0.5 h-3">

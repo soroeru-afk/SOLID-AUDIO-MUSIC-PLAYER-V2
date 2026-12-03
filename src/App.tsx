@@ -1602,6 +1602,9 @@ export default function App() {
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
   const [editFileName, setEditFileName] = useState('');
+  const [draggedTrackId, setDraggedTrackId] = useState<string | null>(null);
+  const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
+  const [trackDropPosition, setTrackDropPosition] = useState<'above' | 'below' | null>(null);
   
   // Playlist Rename & Delete State
   const [renamingPlaylistId, setRenamingPlaylistId] = useState<string | null>(null);
@@ -3954,6 +3957,7 @@ export default function App() {
     e.preventDefault();
     e.stopPropagation();
     resetDragOverState();
+    if (!isExternalFileDrag(e)) return;
 
       const targetCat = dropTargetCategory !== undefined
         ? dropTargetCategory
@@ -5753,6 +5757,95 @@ export default function App() {
     }
   };
 
+  const reorderTrack = (draggedId: string, targetId: string, position: 'above' | 'below' = 'below') => {
+    if (!draggedId || !targetId || draggedId === targetId) return;
+
+    // Reset column sorting so manual drag-and-drop ordering takes effect
+    setSortConfig({ key: 'none', direction: 'asc' });
+
+    const renderList = drillDownAlbum ? drillDownTracks : displayTracks;
+    const isMultiMove = selectedTrackIds.has(draggedId) && selectedTrackIds.size > 1;
+    if (isMultiMove && selectedTrackIds.has(targetId)) return;
+
+    const movingTracks = isMultiMove
+      ? renderList.filter(t => selectedTrackIds.has(t.id))
+      : renderList.filter(t => t.id === draggedId);
+    if (movingTracks.length === 0) return;
+
+    const movingIdSet = new Set(movingTracks.map(t => t.id));
+    const reorderedList = renderList.filter(t => !movingIdSet.has(t.id));
+    const targetIdx = reorderedList.findIndex(t => t.id === targetId);
+    if (targetIdx === -1) return;
+
+    const insertIdx = position === 'below' ? targetIdx + 1 : targetIdx;
+    reorderedList.splice(insertIdx, 0, ...movingTracks);
+
+    const playingTrackId = playbackQueue[currentTrackIndex]?.id;
+    const isPartialView = Boolean(drillDownAlbum || searchQuery.trim());
+
+    if (isPartialView) {
+      const subIdSet = new Set(renderList.map(t => t.id));
+      setPlaylists(prev => prev.map(p => {
+        if (p.id !== activePlaylistId) return p;
+        let subCursor = 0;
+        const newTracks = p.tracks.map(t =>
+          subIdSet.has(t.id) && subCursor < reorderedList.length ? reorderedList[subCursor++] : t
+        );
+        return { ...p, tracks: newTracks };
+      }));
+
+      if (activePlaylistId === 'all-tracks') {
+        setLibrary(prev => {
+          let subCursor = 0;
+          return prev.map(t =>
+            subIdSet.has(t.id) && subCursor < reorderedList.length ? reorderedList[subCursor++] : t
+          );
+        });
+      }
+
+      if (activePlaylistId === playingPlaylistId && !isShuffle) {
+        setPlaybackQueue(prevQueue => {
+          let subCursor = 0;
+          const newQueue = prevQueue.map(t =>
+            subIdSet.has(t.id) && subCursor < reorderedList.length ? reorderedList[subCursor++] : t
+          );
+          if (playingTrackId) {
+            const newIdx = newQueue.findIndex(t => t.id === playingTrackId);
+            if (newIdx !== -1) setCurrentTrackIndex(newIdx);
+          }
+          return newQueue;
+        });
+      }
+      return;
+    }
+
+    setPlaylists(prev => prev.map(p => {
+      if (p.id !== activePlaylistId) return p;
+      return { ...p, tracks: reorderedList };
+    }));
+
+    if (activePlaylistId === 'all-tracks') {
+      setLibrary(reorderedList);
+    }
+
+    if (activePlaylistId === playingPlaylistId && !isShuffle) {
+      setPlaybackQueue(prevQueue => {
+        const queueIdSet = new Set(prevQueue.map(t => t.id));
+        const filteredReordered = reorderedList.filter(t => queueIdSet.has(t.id));
+        const reorderedIdSet = new Set(filteredReordered.map(t => t.id));
+        let cursor = 0;
+        const newQueue = prevQueue.map(t =>
+          reorderedIdSet.has(t.id) && cursor < filteredReordered.length ? filteredReordered[cursor++] : t
+        );
+        if (playingTrackId) {
+          const newIdx = newQueue.findIndex(t => t.id === playingTrackId);
+          if (newIdx !== -1) setCurrentTrackIndex(newIdx);
+        }
+        return newQueue;
+      });
+    }
+  };
+
   const currentRenderList = drillDownAlbum ? drillDownTracks : displayTracks;
   const canMoveSelectedTop = useMemo(() => {
     if (selectedTrackIds.size === 0) return false;
@@ -5940,6 +6033,64 @@ export default function App() {
     copy.splice(toIdx, 0, moved);
 
     applyReorderedAlbumsToPlaylist(targetPlaylistId, copy);
+  };
+
+  const handleReorderTrackInAlbum = (
+    album: AlbumGroup,
+    draggedId: string,
+    targetId: string,
+    position: 'above' | 'below' = 'below'
+  ) => {
+    if (!draggedId || !targetId || draggedId === targetId) return;
+
+    // Reset column sorting so manual album track ordering takes effect
+    setSortConfig({ key: 'none', direction: 'asc' });
+
+    const currentAlbumTracks = album.tracks || [];
+    const draggedTrack = currentAlbumTracks.find(t => t.id === draggedId);
+    if (!draggedTrack) return;
+
+    const remaining = currentAlbumTracks.filter(t => t.id !== draggedId);
+    const targetIdx = remaining.findIndex(t => t.id === targetId);
+    if (targetIdx === -1) return;
+
+    const insertIdx = position === 'below' ? targetIdx + 1 : targetIdx;
+    remaining.splice(insertIdx, 0, draggedTrack);
+
+    const subIdSet = new Set(currentAlbumTracks.map(t => t.id));
+    const playingTrackId = playbackQueue[currentTrackIndex]?.id;
+
+    setPlaylists(prev => prev.map(p => {
+      if (p.id !== activePlaylistId) return p;
+      let cursor = 0;
+      const newTracks = p.tracks.map(t =>
+        subIdSet.has(t.id) && cursor < remaining.length ? remaining[cursor++] : t
+      );
+      return { ...p, tracks: newTracks };
+    }));
+
+    if (activePlaylistId === 'all-tracks') {
+      setLibrary(prev => {
+        let cursor = 0;
+        return prev.map(t =>
+          subIdSet.has(t.id) && cursor < remaining.length ? remaining[cursor++] : t
+        );
+      });
+    }
+
+    if (activePlaylistId === playingPlaylistId && !isShuffle) {
+      setPlaybackQueue(prevQueue => {
+        let cursor = 0;
+        const newQueue = prevQueue.map(t =>
+          subIdSet.has(t.id) && cursor < remaining.length ? remaining[cursor++] : t
+        );
+        if (playingTrackId) {
+          const newIdx = newQueue.findIndex(t => t.id === playingTrackId);
+          if (newIdx !== -1) setCurrentTrackIndex(newIdx);
+        }
+        return newQueue;
+      });
+    }
   };
 
   // --- Album Card View Handlers ---
@@ -6560,11 +6711,52 @@ export default function App() {
       const isActive = (activePlaylistId === playingPlaylistId && currentTrackIndex === idx) || 
                        (currentTrack && track.id === currentTrack.id);
       const isSelected = selectedTrackIds.has(track.id);
+      const isDraggedRow = Boolean(
+        draggedTrackId &&
+        (draggedTrackId === track.id || (selectedTrackIds.has(draggedTrackId) && selectedTrackIds.size > 1 && isSelected))
+      );
+      const isDropTarget = dragOverTrackId === track.id && draggedTrackId !== track.id;
+      const dropBoxShadow = isDropTarget
+        ? (trackDropPosition === 'above'
+            ? 'inset 0 2px 0 0 var(--theme-accent)'
+            : 'inset 0 -2px 0 0 var(--theme-accent)')
+        : undefined;
 
       return (
         <div
           key={`${track.id}-${idx}`}
           id={`track-row-${track.id}`}
+          onDragOver={(e) => {
+            if (!draggedTrackId) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+            if (draggedTrackId === track.id || (selectedTrackIds.has(draggedTrackId) && selectedTrackIds.size > 1 && selectedTrackIds.has(track.id))) {
+              if (dragOverTrackId) {
+                setDragOverTrackId(null);
+                setTrackDropPosition(null);
+              }
+              return;
+            }
+            const rect = e.currentTarget.getBoundingClientRect();
+            const pos: 'above' | 'below' = e.clientY - rect.top < rect.height / 2 ? 'above' : 'below';
+            if (dragOverTrackId !== track.id || trackDropPosition !== pos) {
+              setDragOverTrackId(track.id);
+              setTrackDropPosition(pos);
+            }
+          }}
+          onDrop={(e) => {
+            if (!draggedTrackId) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const fallbackPos: 'above' | 'below' = e.clientY - rect.top < rect.height / 2 ? 'above' : 'below';
+            const pos = dragOverTrackId === track.id && trackDropPosition ? trackDropPosition : fallbackPos;
+            reorderTrack(draggedTrackId, track.id, pos);
+            setDraggedTrackId(null);
+            setDragOverTrackId(null);
+            setTrackDropPosition(null);
+          }}
           onClick={(e) => {
             if (editingTrackId === track.id) return;
             if (e.shiftKey) {
@@ -6585,12 +6777,50 @@ export default function App() {
               borderColor: isActive ? 'var(--theme-list-borderActive)' : 'var(--theme-list-border)', 
               color: isActive ? 'var(--theme-list-textMain)' : 'var(--theme-list-textMuted)',
               cursor: track.missing ? 'not-allowed' : 'pointer',
-              opacity: track.missing ? 0.55 : 1,
+              opacity: track.missing ? 0.55 : (isDraggedRow ? 0.45 : 1),
+              boxShadow: dropBoxShadow,
               fontSize: 'var(--list-font-size)',
           }}
           onMouseEnter={e => { if (!isActive && !isSelected) e.currentTarget.style.backgroundColor = 'var(--theme-list-surfaceLighter)'; }}
           onMouseLeave={e => { if (!isActive && !isSelected) e.currentTarget.style.backgroundColor = 'transparent'; }}
         >
+          {/* Grip Handle for Drag-and-Drop Reordering */}
+          <div
+            draggable={editingTrackId !== track.id && tracksToRender.length > 1}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDragStart={(e) => {
+              if (editingTrackId === track.id) {
+                e.preventDefault();
+                return;
+              }
+              e.stopPropagation();
+              setDraggedTrackId(track.id);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('application/x-solid-track', track.id);
+              e.dataTransfer.setData('text/plain', track.id);
+              const rowEl = document.getElementById(`track-row-${track.id}`);
+              if (rowEl && e.dataTransfer.setDragImage) {
+                const rect = rowEl.getBoundingClientRect();
+                e.dataTransfer.setDragImage(rowEl, 14, Math.round(rect.height / 2));
+              }
+            }}
+            onDragEnd={(e) => {
+              e.stopPropagation();
+              setDraggedTrackId(null);
+              setDragOverTrackId(null);
+              setTrackDropPosition(null);
+            }}
+            className={`w-5 h-full flex-shrink-0 flex items-center justify-center transition-opacity ${
+              editingTrackId !== track.id && tracksToRender.length > 1
+                ? 'cursor-grab active:cursor-grabbing opacity-35 group-hover:opacity-90 hover:!opacity-100'
+                : 'opacity-15 cursor-default'
+            }`}
+            style={{ color: 'var(--theme-list-textDim)' }}
+            title="ドラッグして曲順を入れ替え"
+          >
+            <GripVertical size={12} />
+          </div>
           <div className="flex items-center h-full flex-shrink-0" style={{ width: colWidths.index }}>
             <div 
               className="w-8 flex-shrink-0 flex items-center justify-center cursor-pointer" 
@@ -6751,7 +6981,7 @@ export default function App() {
           )}
           {/* Explicit Reordering Tools */}
           {colVisibility.actions && (
-            <div className="w-28 flex-shrink-0 flex items-center justify-end gap-1 transition-opacity pr-2">
+            <div className="w-24 flex-shrink-0 flex items-center justify-end gap-1 transition-opacity pr-1">
               {editingTrackId !== track.id && (
                 <>
                   <button onClick={(e) => startEditTrack(e, track)} title="タイトル・名前(データ名)・アーティストを編集" className="w-5 h-5 flex items-center justify-center border rounded-[2px] transition-colors hover:opacity-80 active:scale-95 cursor-pointer" style={{ backgroundColor: 'var(--theme-list-accentMuted)', borderColor: 'var(--theme-list-borderActive)', color: listIconColor }}>
@@ -6767,8 +6997,6 @@ export default function App() {
               const isBatchRow = isSelected;
 
               const isTopBtnDisabled = isBatchRow ? !canMoveSelectedTop : idx === 0;
-              const isUpBtnDisabled = isBatchRow ? !canMoveSelectedUp : idx === 0;
-              const isDownBtnDisabled = isBatchRow ? !canMoveSelectedDown : idx === tracksToRender.length - 1;
               const isBottomBtnDisabled = isBatchRow ? !canMoveSelectedBottom : idx === tracksToRender.length - 1;
 
               return (
@@ -6788,38 +7016,6 @@ export default function App() {
                     style={{ backgroundColor: isSelected ? 'var(--theme-accentMuted)' : 'var(--theme-list-surfaceLighter)', borderColor: isSelected ? 'var(--theme-accent)' : 'var(--theme-list-border)', color: listIconColor }}
                   >
                     <ChevronsUp size={10} />
-                  </button>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isBatchRow) {
-                        moveSelectedTracks('up');
-                      } else {
-                        moveTrack(e, idx, idx - 1);
-                      }
-                    }} 
-                    title={isBatchRow ? (selectedTrackIds.size > 1 ? `選択した${selectedTrackIds.size}曲を一括で一つ上へ移動 (UP)` : '選択した曲を一つ上へ移動 (UP)') : '一つ上へ移動 (UP)'} 
-                    className="w-5 h-5 flex items-center justify-center border rounded-[2px] transition-colors hover:opacity-80 active:scale-95 disabled:opacity-20 cursor-pointer" 
-                    disabled={isUpBtnDisabled} 
-                    style={{ backgroundColor: isSelected ? 'var(--theme-accentMuted)' : 'var(--theme-list-surfaceLighter)', borderColor: isSelected ? 'var(--theme-accent)' : 'var(--theme-list-border)', color: listIconColor }}
-                  >
-                    <ChevronUp size={10} />
-                  </button>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isBatchRow) {
-                        moveSelectedTracks('down');
-                      } else {
-                        moveTrack(e, idx, idx + 1);
-                      }
-                    }} 
-                    title={isBatchRow ? (selectedTrackIds.size > 1 ? `選択した${selectedTrackIds.size}曲を一括で一つ下へ移動 (DOWN)` : '選択した曲を一つ下へ移動 (DOWN)') : '一つ下へ移動 (DOWN)'} 
-                    className="w-5 h-5 flex items-center justify-center border rounded-[2px] transition-colors hover:opacity-80 active:scale-95 disabled:opacity-20 cursor-pointer" 
-                    disabled={isDownBtnDisabled} 
-                    style={{ backgroundColor: isSelected ? 'var(--theme-accentMuted)' : 'var(--theme-list-surfaceLighter)', borderColor: isSelected ? 'var(--theme-accent)' : 'var(--theme-list-border)', color: listIconColor }}
-                  >
-                    <ChevronDown size={10} />
                   </button>
                   <button 
                     onClick={(e) => {
@@ -6845,7 +7041,7 @@ export default function App() {
         </div>
       );
     });
-  }, [tracksToRender, drillDownAlbum, drillDownTracks, displayTracks, activePlaylistId, playingPlaylistId, currentTrackIndex, currentTrack?.id, selectedTrackIds, editingTrackId, editTitle, editArtist, editFileName, listIconColor, activeSortConfig.key, colWidths, colVisibility, favoriteTrackIds, favoriteTargetPlaylist?.name]);
+  }, [tracksToRender, drillDownAlbum, drillDownTracks, displayTracks, activePlaylistId, playingPlaylistId, currentTrackIndex, currentTrack?.id, selectedTrackIds, editingTrackId, editTitle, editArtist, editFileName, listIconColor, activeSortConfig.key, colWidths, colVisibility, favoriteTrackIds, favoriteTargetPlaylist?.name, draggedTrackId, dragOverTrackId, trackDropPosition, isShuffle, searchQuery]);
 
   // Replace old PanelBlock definition location
   return (
@@ -11017,6 +11213,7 @@ export default function App() {
               onOpenAlbum={handleOpenAlbum}
               onMoveAlbum={(albumId, direction) => handleMoveAlbum(albumId, direction, activePlaylistId)}
               onReorderAlbum={(sourceId, targetId) => handleReorderAlbum(sourceId, targetId, activePlaylistId)}
+              onReorderTrackInAlbum={handleReorderTrackInAlbum}
               onMoveTracksToAlbum={handleMoveTracksToAlbum}
               onDeleteAlbum={(album) => handleDeleteAlbum(album, activePlaylistId)}
               onDeleteAlbums={(albumsToDelete) => handleDeleteMultipleAlbums(albumsToDelete, activePlaylistId)}
@@ -11557,6 +11754,7 @@ export default function App() {
 
                   {/* List Header (Column Headers) */}
                   <div className="flex items-center uppercase tracking-normal px-2 h-8 border-b shrink-0 text-[10px] w-full" style={{ backgroundColor: 'var(--theme-list-bg)', borderColor: 'var(--theme-list-border)', color: 'var(--theme-list-textMuted)' }}>
+                    <div className="w-5 flex-shrink-0" />
                     <div className="relative flex-shrink-0 flex items-center h-full" style={{ width: colWidths.index }}>
                       <div className="w-8 flex-shrink-0 flex items-center justify-center">
                         <button
@@ -11627,7 +11825,7 @@ export default function App() {
                         );
                       })}
                     </div>
-                    {colVisibility.actions && <div className="w-24 flex-shrink-0 text-center" style={{ color: 'var(--theme-list-textMuted)' }}>操作</div>}
+                    {colVisibility.actions && <div className="w-24 flex-shrink-0 text-center pr-1" style={{ color: 'var(--theme-list-textMuted)' }}>操作</div>}
                   </div>
                 </div>
 
