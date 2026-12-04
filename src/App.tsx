@@ -111,20 +111,20 @@ const THEMES = [
   },
   { 
     id: 'LIGHT', 
-    dotColor: '#0284c7',
-    bg: '#e8ecef', 
-    surface: '#f4f6f8',
+    dotColor: '#a3a3a3',
+    bg: '#ebebeb', 
+    surface: '#f5f5f5',
     surfaceLighter: '#ffffff',
-    border: '#9ba9b5', 
-    borderActive: '#617789',
-    textMain: '#111a24',
-    textMuted: '#3a4d5e',
-    textDim: '#637b8f',
-    accent: '#213040',
-    accentDark: '#3a4d5e',
-    accentMuted: '#b8c5ce',
+    border: '#b5b5b5', 
+    borderActive: '#737373',
+    textMain: '#171717',
+    textMuted: '#4a4a4a',
+    textDim: '#737373',
+    accent: '#262626',
+    accentDark: '#404040',
+    accentMuted: '#dedede',
     sliderTrackBg: '#ffffff',
-    sliderTrackBorder: '#9ba9b5',
+    sliderTrackBorder: '#b5b5b5',
     listExpandedBg: '#ffffff',
   },
   { 
@@ -2553,7 +2553,7 @@ export default function App() {
     }
     const colorMap: Record<string, string> = {
       WHITE: '#ffffff',
-      LIGHT: '#e8ecef',
+      LIGHT: '#ebebeb',
       GRAY: '#c7c7c7',
       NAVY: '#0d1117',
       BLACK: '#0B0C0D',
@@ -2583,19 +2583,19 @@ export default function App() {
         ? 'linear-gradient(180deg, #FFFFFF 0%, #EFEFEF 60%, #DCDCDC 100%)'
         : theme.id === 'GRAY'
         ? 'linear-gradient(180deg, #FFFFFF 0%, #E5E5E5 60%, #D4D4D4 100%)'
-        : 'linear-gradient(180deg, #FFFFFF 0%, #E8ECEF 60%, #D8DFE4 100%)')
+        : 'linear-gradient(180deg, #FFFFFF 0%, #EBEBEB 60%, #DCDCDC 100%)')
     : isTrueBlack
     ? 'linear-gradient(180deg, #2e2e2e 0%, #161616 50%, #060606 100%)'
     : 'linear-gradient(180deg, #424b5a 0%, #1c212a 45%, #0a0d12 100%)';
 
   const faderThumbBorder = isLightTheme
-    ? (theme.id === 'PAPER' ? '#c8bfae' : theme.id === 'MOCHA' ? '#c4b09f' : theme.id === 'PINK' ? '#d9b6c0' : theme.id === 'WHITE' ? '#737373' : theme.id === 'GRAY' ? '#969696' : '#b2c0cc')
+    ? (theme.id === 'PAPER' ? '#c8bfae' : theme.id === 'MOCHA' ? '#c4b09f' : theme.id === 'PINK' ? '#d9b6c0' : theme.id === 'WHITE' ? '#737373' : theme.id === 'GRAY' ? '#969696' : '#b5b5b5')
     : isTrueBlack
     ? '#2a2a2a'
     : '#080a0e';
 
   const faderTrackBg = isLightTheme
-    ? (theme.id === 'PAPER' ? '#ded7c8' : theme.id === 'MOCHA' ? '#cfbaaa' : theme.id === 'PINK' ? '#e0b8c3' : theme.id === 'WHITE' ? '#8c8c8c' : theme.id === 'GRAY' ? '#adadad' : '#9ba9b5')
+    ? (theme.id === 'PAPER' ? '#ded7c8' : theme.id === 'MOCHA' ? '#cfbaaa' : theme.id === 'PINK' ? '#e0b8c3' : theme.id === 'WHITE' ? '#8c8c8c' : theme.id === 'GRAY' ? '#adadad' : '#b5b5b5')
     : isTrueBlack
     ? '#000000'
     : '#181c22';
@@ -2607,7 +2607,7 @@ export default function App() {
     : '0 1px 3px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.3)';
 
   const iconColor = isLightTheme
-    ? (theme.id === 'PAPER' ? '#2d241e' : theme.id === 'WHITE' ? '#0a0a0a' : theme.id === 'GRAY' ? '#111111' : '#1a2530')
+    ? (theme.id === 'PAPER' ? '#2d241e' : theme.id === 'WHITE' ? '#0a0a0a' : theme.id === 'GRAY' ? '#111111' : '#171717')
     : '#ffffff';
   const listIconColor = (theme as any).listIconColor || iconColor;
   
