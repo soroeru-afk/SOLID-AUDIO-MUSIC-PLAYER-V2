@@ -3,6 +3,9 @@ import React, { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { initPwaInitialWindowSize } from './pwaWindowResize';
+
+initPwaInitialWindowSize('solid-audio-music-player:pwa-initial-sized-v1');
 
 // Polyfill Buffer for browser use (required by music-metadata-browser)
 window.Buffer = Buffer;

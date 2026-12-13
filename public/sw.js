@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solid-audio-cache-v2.0.72';
+const CACHE_NAME = 'solid-audio-cache-v2.0.73';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
