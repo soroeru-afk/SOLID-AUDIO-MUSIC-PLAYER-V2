@@ -5614,42 +5614,78 @@ export default function App() {
 
   const moveSelectedPlaylists = (direction: 'top' | 'up' | 'down' | 'bottom') => {
     setPlaylists(prev => {
-      const allTracksPl = prev[0];
-      const otherPlaylists = prev.slice(1);
+      if (selectedPlaylistIds.size === 0) return prev;
 
-      if (direction === 'top') {
-        const selected = otherPlaylists.filter(p => selectedPlaylistIds.has(p.id));
-        const unselected = otherPlaylists.filter(p => !selectedPlaylistIds.has(p.id));
-        return [allTracksPl, ...selected, ...unselected];
-      }
-      if (direction === 'bottom') {
-        const selected = otherPlaylists.filter(p => selectedPlaylistIds.has(p.id));
-        const unselected = otherPlaylists.filter(p => !selectedPlaylistIds.has(p.id));
-        return [allTracksPl, ...unselected, ...selected];
-      }
+      const reorderGroup = (items: Playlist[]): Playlist[] => {
+        if (direction === 'top') {
+          const selected = items.filter(p => selectedPlaylistIds.has(p.id));
+          const unselected = items.filter(p => !selectedPlaylistIds.has(p.id));
+          return [...selected, ...unselected];
+        }
+        if (direction === 'bottom') {
+          const selected = items.filter(p => selectedPlaylistIds.has(p.id));
+          const unselected = items.filter(p => !selectedPlaylistIds.has(p.id));
+          return [...unselected, ...selected];
+        }
+
+        const arr = [...items];
+        if (direction === 'up') {
+          for (let i = 1; i < arr.length; i++) {
+            if (selectedPlaylistIds.has(arr[i].id) && !selectedPlaylistIds.has(arr[i - 1].id)) {
+              const temp = arr[i];
+              arr[i] = arr[i - 1];
+              arr[i - 1] = temp;
+            }
+          }
+        } else {
+          for (let i = arr.length - 2; i >= 0; i--) {
+            if (selectedPlaylistIds.has(arr[i].id) && !selectedPlaylistIds.has(arr[i + 1].id)) {
+              const temp = arr[i];
+              arr[i] = arr[i + 1];
+              arr[i + 1] = temp;
+            }
+          }
+        }
+        return arr;
+      };
 
       const copy = [...prev];
-      if (direction === 'up') {
-        for (let i = 1; i < copy.length; i++) {
-          if (selectedPlaylistIds.has(copy[i].id)) {
-            if (i > 1 && !selectedPlaylistIds.has(copy[i - 1].id)) {
-              const temp = copy[i];
-              copy[i] = copy[i - 1];
-              copy[i - 1] = temp;
-            }
-          }
+      const activeFilter = selectedCategoryFilter || '__ALL__';
+      const groupIndices = new Map<string, number[]>();
+
+      for (let i = 0; i < copy.length; i++) {
+        const p = copy[i];
+        if (!p || p.id === 'all-tracks') continue;
+
+        let groupKey: string | null = null;
+        if (sidebarCategoryMode === 'tree') {
+          groupKey = p.category || '__UNCATEGORIZED__';
+        } else if (activeFilter === '__ALL__') {
+          groupKey = '__ALL__';
+        } else if (activeFilter === '__UNCATEGORIZED__') {
+          if (!p.category) groupKey = '__UNCATEGORIZED__';
+        } else if (p.category === activeFilter) {
+          groupKey = activeFilter;
         }
-      } else {
-        for (let i = copy.length - 2; i >= 1; i--) {
-          if (selectedPlaylistIds.has(copy[i].id)) {
-            if (i + 1 < copy.length && !selectedPlaylistIds.has(copy[i + 1].id)) {
-              const temp = copy[i];
-              copy[i] = copy[i + 1];
-              copy[i + 1] = temp;
-            }
-          }
+
+        if (groupKey === null) continue;
+        let list = groupIndices.get(groupKey);
+        if (!list) {
+          list = [];
+          groupIndices.set(groupKey, list);
         }
+        list.push(i);
       }
+
+      for (const indices of groupIndices.values()) {
+        const groupItems = indices.map(idx => copy[idx]);
+        if (!groupItems.some(p => selectedPlaylistIds.has(p.id))) continue;
+        const reordered = reorderGroup(groupItems);
+        indices.forEach((slotIdx, j) => {
+          copy[slotIdx] = reordered[j];
+        });
+      }
+
       return copy;
     });
   };
